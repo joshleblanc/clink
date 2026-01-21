@@ -203,12 +203,15 @@ def build_nerdctl_command(args, work_dir: Path) -> list[str]:
 
     # Mount Claude Code auth and settings to persist authentication
     # ~/.claude.json contains OAuth sessions, ~/.claude/ contains settings
+    # Create them if they don't exist so they're mounted and persist between sessions
     claude_json = home_dir / ".claude.json"
     claude_dir = home_dir / ".claude"
-    if claude_json.exists():
-        cmd.extend(["-v", f"{claude_json}:/home/clink/.claude.json"])
-    if claude_dir.exists():
-        cmd.extend(["-v", f"{claude_dir}:/home/clink/.claude"])
+    if not claude_json.exists():
+        claude_json.touch()
+    if not claude_dir.exists():
+        claude_dir.mkdir(mode=0o700)
+    cmd.extend(["-v", f"{claude_json}:/home/clink/.claude.json"])
+    cmd.extend(["-v", f"{claude_dir}:/home/clink/.claude"])
 
     # Mount secrets directory if it exists (at .secrets relative to work_dir)
     secrets_path = work_dir / SECRETS_DIR
