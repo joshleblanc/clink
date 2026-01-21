@@ -176,9 +176,9 @@ def cleanup_container():
     """Stop and remove the container on exit."""
     if _container_name and _created_by_us:
         subprocess.run(
-            ["nerdctl", "rm", "-f", _container_name],
+            ["sudo", "nerdctl", "rm", "-f", _container_name],
             capture_output=True,
-            stderr=subprocess.DEVNULL
+            # stderr=subprocess.DEVNULL
         )
 
 
@@ -262,12 +262,13 @@ def start_container(args, work_dir: Path, container_name: str, ports: list[str])
     env_vars = get_environment_vars(work_dir)
 
     cmd = [
-        "nerdctl", "run",
-        "-d",  # Detached mode
+        "sudo", "nerdctl", "run",
+        "-it",
         "--name", container_name,
         "-w", "/workspace",
         "-v", f"{work_dir.absolute()}:/workspace",
     ]
+    print(cmd)
 
     # Mount secrets directory if it exists
     secrets_path = work_dir / SECRETS_DIR
@@ -285,6 +286,7 @@ def start_container(args, work_dir: Path, container_name: str, ports: list[str])
     cmd.extend([image, "sleep", "infinity"])
 
     result = subprocess.run(cmd, capture_output=True, text=True)
+    print(result.stderr)
     return result.returncode == 0
 
 
