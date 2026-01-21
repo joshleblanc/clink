@@ -65,7 +65,8 @@ jobs:
       image: gcr.io/kaniko-project/executor:debug
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        run: |
+          git clone --depth 1 --branch ${{ github.ref_name }} ${{ github.server_url }}/${{ github.repository }}.git .
 
       - name: Setup registry credentials
         run: |
@@ -88,7 +89,8 @@ jobs:
       image: gcr.io/kaniko-project/executor:debug
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        run: |
+          git clone --depth 1 --branch ${{ github.ref_name }} ${{ github.server_url }}/${{ github.repository }}.git .
 
       - name: Setup registry credentials
         run: |
@@ -112,7 +114,8 @@ jobs:
       image: gcr.io/kaniko-project/executor:debug
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        run: |
+          git clone --depth 1 --branch ${{ github.ref_name }} ${{ github.server_url }}/${{ github.repository }}.git .
 
       - name: Setup registry credentials
         run: |
