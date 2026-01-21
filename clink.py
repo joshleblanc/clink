@@ -114,7 +114,6 @@ def get_environment_vars(work_dir: Path) -> dict[str, str]:
 
 def cleanup_container():
     """Stop and remove the container on exit."""
-    global _container_name
     if _container_name:
         subprocess.run(
             ["nerdctl", "rm", "-f", _container_name],
@@ -238,7 +237,7 @@ def main():
 
     # Get the container image for display
     image = get_container_image(args, work_dir)
-    print(f"Starting Clink session...")
+    print("Starting Clink session...")
     print(f"  Directory: {work_dir}")
     print(f"  Image: {image}")
     print(f"  Container: {container_name}")
