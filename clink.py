@@ -25,19 +25,33 @@ _container_name = None
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Run Claude Code in a containerized environment"
+        description="Run Claude Code in a containerized environment",
+        usage="%(prog)s [label] [path] [options]"
+    )
+    parser.add_argument(
+        "label",
+        nargs="?",
+        default=None,
+        help="Container image label/tag (default: latest, or from .clink.sh)"
+    )
+    parser.add_argument(
+        "path",
+        nargs="?",
+        type=Path,
+        default=None,
+        help="Working directory to mount (default: current directory)"
     )
     parser.add_argument(
         "-d", "--directory",
         type=Path,
-        default=Path.cwd(),
-        help="Working directory to mount (default: current directory)"
+        default=None,
+        help="Working directory to mount (alternative to positional path)"
     )
     parser.add_argument(
         "-i", "--image",
         type=str,
         default=None,
-        help="Override container image (ignores .clink.sh)"
+        help="Override container image with full image name"
     )
     parser.add_argument(
         "-n", "--name",
@@ -50,7 +64,15 @@ def parse_args():
         action="store_true",
         help="Print commands without executing"
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+
+    # Resolve directory: positional path > -d flag > current directory
+    if args.path:
+        args.directory = args.path
+    elif args.directory is None:
+        args.directory = Path.cwd()
+
+    return args
 
 
 def parse_clink_script(script_path: Path) -> tuple[str | None, list[str]]:
@@ -81,10 +103,19 @@ def parse_clink_script(script_path: Path) -> tuple[str | None, list[str]]:
 
 
 def get_container_image(args, work_dir: Path) -> str:
-    """Determine the container image to use."""
+    """Determine the container image to use.
+
+    Priority: -i/--image flag > positional label > .clink.sh > default (latest)
+    """
+    # Full image override takes highest priority
     if args.image:
         return args.image
 
+    # Positional label argument
+    if args.label:
+        return f"{DEFAULT_REGISTRY}:{args.label}"
+
+    # Check .clink.sh for tag
     script_path = work_dir / CLINK_SCRIPT
     tag, _ = parse_clink_script(script_path)
 
