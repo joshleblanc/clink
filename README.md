@@ -94,6 +94,10 @@ clink -d /path/to/project
 # Specify a custom container name
 clink -n my-container
 
+# Publish container ports (useful for web servers, Hugo, etc.)
+clink -p 1313:1313 hugo              # Hugo dev server
+clink -p 3000:3000 -p 3001:3001      # Multiple ports
+
 # Dry run to see what commands would be executed
 clink --dry-run
 ```

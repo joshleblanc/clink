@@ -67,6 +67,13 @@ def parse_args():
         help="Container name (default: clink-<directory-name>)"
     )
     parser.add_argument(
+        "-p", "--publish",
+        action="append",
+        default=[],
+        metavar="PORT",
+        help="Publish container port (e.g., -p 8080:80 or -p 3000). Can be specified multiple times."
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Print commands without executing"
@@ -249,7 +256,7 @@ def signal_handler(signum, frame):
     sys.exit(0)
 
 
-def start_container(args, work_dir: Path, container_name: str) -> bool:
+def start_container(args, work_dir: Path, container_name: str, ports: list[str]) -> bool:
     """Start the container in detached mode."""
     image = get_container_image(args, work_dir)
     env_vars = get_environment_vars(work_dir)
@@ -266,6 +273,10 @@ def start_container(args, work_dir: Path, container_name: str) -> bool:
     secrets_path = work_dir / SECRETS_DIR
     if secrets_path.exists() and secrets_path.is_dir():
         cmd.extend(["-v", f"{secrets_path.absolute()}:/workspace/.secrets:ro"])
+
+    # Add port bindings
+    for port in ports:
+        cmd.extend(["-p", port])
 
     # Add environment variables
     for key, value in env_vars.items():
@@ -406,6 +417,10 @@ def main():
     if secrets_path.exists():
         print(f"  Secrets: {secrets_path}")
 
+    # Show port bindings
+    if args.publish:
+        print(f"  Ports: {', '.join(args.publish)}")
+
     print()
 
     if args.dry_run:
@@ -417,7 +432,7 @@ def main():
 
     # Start the container
     print("Starting container...")
-    if not start_container(args, work_dir, container_name):
+    if not start_container(args, work_dir, container_name, args.publish):
         print("Error: Failed to start container", file=sys.stderr)
         sys.exit(1)
 
