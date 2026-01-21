@@ -1,0 +1,24 @@
+#!/bin/bash
+#
+# Clink - Run Claude Code in a containerized environment
+#
+# This wrapper script runs clink.py and evals its output,
+# which is a nerdctl run command for an interactive container.
+#
+
+set -e
+
+# Find the directory where this script is located
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Look for clink.py in the same directory
+CLINK_PY="$SCRIPT_DIR/clink.py"
+
+if [[ ! -f "$CLINK_PY" ]]; then
+    echo "Error: Cannot find clink.py at $CLINK_PY" >&2
+    exit 1
+fi
+
+# Run clink.py and eval its output
+# clink.py prints the nerdctl command to stdout and info to stderr
+eval "$(python3 "$CLINK_PY" "$@")"

@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # Clink installer
-# Installs clink to ~/.local/bin and ensures it's in PATH
+# Installs clink and clink.py to ~/.local/bin and ensures it's in PATH
 #
 
 set -e
@@ -14,11 +14,12 @@ echo "Installing Clink..."
 # Create install directory if needed
 mkdir -p "$INSTALL_DIR"
 
-# Copy clink.py as 'clink'
-cp "$SCRIPT_DIR/clink.py" "$INSTALL_DIR/clink"
+# Copy clink shell script and clink.py
+cp "$SCRIPT_DIR/clink" "$INSTALL_DIR/clink"
+cp "$SCRIPT_DIR/clink.py" "$INSTALL_DIR/clink.py"
 chmod +x "$INSTALL_DIR/clink"
 
-echo "Installed clink to $INSTALL_DIR/clink"
+echo "Installed clink to $INSTALL_DIR/"
 
 # Check if install dir is in PATH
 if [[ ":$PATH:" != *":$INSTALL_DIR:"* ]]; then
