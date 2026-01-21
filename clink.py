@@ -18,9 +18,17 @@ DEFAULT_REGISTRY = "registry.home.holdmyran.ch/tools/clink"
 DEFAULT_TAG = "latest"
 CLINK_SCRIPT = ".clink.sh"
 SECRETS_DIR = ".secrets"
+VERSION = "1.0.0"
 
-# Global for cleanup
+AVAILABLE_IMAGES = {
+    "latest": "Base image with Git, Python 3, Node.js, tmux, Claude Code",
+    "k8s": "Base + kubectl, Helm, Ansible for Kubernetes/infrastructure",
+    "hugo": "Base + Hugo extended for static site generation",
+}
+
+# Globals for cleanup
 _container_name = None
+_created_by_us = False
 
 
 def parse_args():
@@ -63,6 +71,21 @@ def parse_args():
         "--dry-run",
         action="store_true",
         help="Print commands without executing"
+    )
+    parser.add_argument(
+        "-v", "--version",
+        action="version",
+        version=f"%(prog)s {VERSION}"
+    )
+    parser.add_argument(
+        "-l", "--list-sessions",
+        action="store_true",
+        help="List running clink sessions"
+    )
+    parser.add_argument(
+        "--list-images",
+        action="store_true",
+        help="List available container images"
     )
     args = parser.parse_args()
 
@@ -145,12 +168,80 @@ def get_environment_vars(work_dir: Path) -> dict[str, str]:
 
 def cleanup_container():
     """Stop and remove the container on exit."""
-    if _container_name:
+    if _container_name and _created_by_us:
         subprocess.run(
             ["nerdctl", "rm", "-f", _container_name],
             capture_output=True,
             stderr=subprocess.DEVNULL
         )
+
+
+def container_exists(container_name: str) -> bool:
+    """Check if container is running."""
+    result = subprocess.run(
+        ["nerdctl", "ps", "--filter", f"name=^{container_name}$", "--format", "{{.Names}}"],
+        capture_output=True, text=True
+    )
+    return container_name in result.stdout.strip().split('\n')
+
+
+def container_exists_any_state(container_name: str) -> bool:
+    """Check if container exists (running or stopped)."""
+    result = subprocess.run(
+        ["nerdctl", "ps", "-a", "--filter", f"name=^{container_name}$", "--format", "{{.Names}}"],
+        capture_output=True, text=True
+    )
+    return container_name in result.stdout.strip().split('\n')
+
+
+def tmux_session_exists(session_name: str) -> bool:
+    """Check if tmux session exists."""
+    result = subprocess.run(
+        ["tmux", "has-session", "-t", session_name],
+        capture_output=True
+    )
+    return result.returncode == 0
+
+
+def remove_stale_container(container_name: str):
+    """Remove stopped container."""
+    subprocess.run(
+        ["nerdctl", "rm", "-f", container_name],
+        capture_output=True,
+        stderr=subprocess.DEVNULL
+    )
+
+
+def list_sessions():
+    """List all running clink sessions."""
+    result = subprocess.run(
+        ["tmux", "list-sessions", "-F", "#{session_name}"],
+        capture_output=True, text=True
+    )
+    if result.returncode != 0:
+        print("No tmux sessions found.")
+        return
+
+    sessions = [s for s in result.stdout.strip().split('\n') if s.startswith("clink-")]
+    if not sessions:
+        print("No clink sessions running.")
+        return
+
+    print(f"{'Session':<25} {'Directory':<20} {'Container'}")
+    print("-" * 55)
+    for session in sessions:
+        dir_name = session.replace("clink-", "", 1)
+        status = "running" if container_exists(session) else "no container"
+        print(f"{session:<25} {dir_name:<20} {status}")
+
+
+def list_images():
+    """List available container images."""
+    print("Available Clink container images:")
+    print("-" * 60)
+    for label, desc in AVAILABLE_IMAGES.items():
+        print(f"  {label:<10} {desc}")
+    print(f"\nRegistry: {DEFAULT_REGISTRY}")
 
 
 def signal_handler(signum, frame):
@@ -245,9 +336,19 @@ def check_dependencies():
 
 
 def main():
-    global _container_name
+    global _container_name, _created_by_us
 
     args = parse_args()
+
+    # Handle list commands early (don't need directory)
+    if args.list_sessions:
+        list_sessions()
+        return
+
+    if args.list_images:
+        list_images()
+        return
+
     work_dir = args.directory.resolve()
 
     if not work_dir.exists():
@@ -257,11 +358,34 @@ def main():
     if not args.dry_run:
         check_dependencies()
 
-    # Generate container name
-    container_name = args.name or f"clink-{work_dir.name}-{os.getpid()}"
+    # Generate container and session names (without PID for persistence)
+    container_name = args.name or f"clink-{work_dir.name}"
+    session_name = f"clink-{work_dir.name}"
     _container_name = container_name
 
-    # Register cleanup handlers
+    # Check for existing session and container
+    session_exists = tmux_session_exists(session_name)
+    container_running = container_exists(container_name)
+
+    # If both exist, just attach to existing session
+    if session_exists and container_running:
+        print(f"Attaching to existing session: {session_name}")
+        subprocess.run(["tmux", "attach-session", "-t", session_name])
+        return
+
+    # Clean up orphaned tmux session (session exists but container stopped)
+    if session_exists and not container_running:
+        subprocess.run(
+            ["tmux", "kill-session", "-t", session_name],
+            capture_output=True
+        )
+
+    # Clean up stopped container
+    if container_exists_any_state(container_name) and not container_running:
+        remove_stale_container(container_name)
+
+    # We're creating a new session, so register cleanup
+    _created_by_us = True
     atexit.register(cleanup_container)
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)

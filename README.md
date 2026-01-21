@@ -61,6 +61,23 @@ clink latest /path/to/project
 | `k8s` | Base + kubectl, Helm, Ansible |
 | `hugo` | Base + Hugo extended |
 
+### Session Management
+
+Clink automatically reattaches to existing sessions. If you detach from a session (`Ctrl+B D`) and run `clink` again in the same directory, it will reattach to the running session instead of creating a new one.
+
+```bash
+# List all running clink sessions
+clink -l
+clink --list-sessions
+
+# List available container images
+clink --list-images
+
+# Show version
+clink -v
+clink --version
+```
+
 ### Advanced Options
 
 ```bash
