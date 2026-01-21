@@ -7,7 +7,6 @@ Uses containerd (via nerdctl) to manage containers and tmux for interactive pane
 
 import argparse
 import atexit
-import os
 import signal
 import subprocess
 import sys
