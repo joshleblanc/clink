@@ -182,6 +182,7 @@ def build_nerdctl_command(args, work_dir: Path) -> list[str]:
     image = get_container_image(args, work_dir)
     env_vars = get_environment_vars(work_dir)
     container_name = args.name or f"clink-{work_dir.name}"
+    home_dir = Path.home()
 
     cmd = [
         "sudo", "nerdctl", "run",
@@ -191,6 +192,15 @@ def build_nerdctl_command(args, work_dir: Path) -> list[str]:
         "-w", "/workspace",
         "-v", f"{work_dir.absolute()}:/workspace",
     ]
+
+    # Mount Claude Code auth and settings to persist authentication
+    # ~/.claude.json contains OAuth sessions, ~/.claude/ contains settings
+    claude_json = home_dir / ".claude.json"
+    claude_dir = home_dir / ".claude"
+    if claude_json.exists():
+        cmd.extend(["-v", f"{claude_json}:/home/clink/.claude.json"])
+    if claude_dir.exists():
+        cmd.extend(["-v", f"{claude_dir}:/home/clink/.claude"])
 
     # Mount secrets directory if it exists
     secrets_path = work_dir / SECRETS_DIR
