@@ -6,6 +6,7 @@ Outputs a nerdctl run command to be eval'd by the shell launcher.
 """
 
 import argparse
+import os
 import shlex
 import sys
 from pathlib import Path
@@ -183,14 +184,20 @@ def build_nerdctl_command(args, work_dir: Path) -> list[str]:
     env_vars = get_environment_vars(work_dir)
     container_name = args.name or f"clink-{work_dir.name}"
     home_dir = Path.home()
+    work_dir_str = str(work_dir.absolute())
+
+    # Get host UID/GID for proper file ownership
+    uid = os.getuid()
+    gid = os.getgid()
 
     cmd = [
         "sudo", "nerdctl", "run",
         "-it",
         "--rm",
         "--name", container_name,
-        "-w", "/workspace",
-        "-v", f"{work_dir.absolute()}:/workspace",
+        "--user", f"{uid}:{gid}",
+        "-w", work_dir_str,
+        "-v", f"{work_dir_str}:{work_dir_str}",
     ]
 
     # Mount Claude Code auth and settings to persist authentication
@@ -202,10 +209,10 @@ def build_nerdctl_command(args, work_dir: Path) -> list[str]:
     if claude_dir.exists():
         cmd.extend(["-v", f"{claude_dir}:/home/clink/.claude"])
 
-    # Mount secrets directory if it exists
+    # Mount secrets directory if it exists (at .secrets relative to work_dir)
     secrets_path = work_dir / SECRETS_DIR
     if secrets_path.exists() and secrets_path.is_dir():
-        cmd.extend(["-v", f"{secrets_path.absolute()}:/workspace/.secrets:ro"])
+        cmd.extend(["-v", f"{secrets_path.absolute()}:{work_dir_str}/.secrets:ro"])
 
     # Add port bindings
     for port in args.publish:
@@ -220,9 +227,10 @@ def build_nerdctl_command(args, work_dir: Path) -> list[str]:
 
     # Entry command: source .clink.sh if exists, then start tmux with two panes
     # The tmux session will have: left pane = shell, right pane = claude
-    entry_script = """
-if [ -f /workspace/.clink.sh ]; then
-    . /workspace/.clink.sh
+    clink_script = f"{work_dir_str}/.clink.sh"
+    entry_script = f"""
+if [ -f '{clink_script}' ]; then
+    . '{clink_script}'
 fi
 tmux new-session -d -s clink '/bin/bash' \\; \
     split-window -h 'claude' \\; \
