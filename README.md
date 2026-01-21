@@ -34,21 +34,53 @@ ln -s $(pwd)/clink.py ~/.local/bin/clink
 ## Usage
 
 ```bash
-# Run in current directory
-./clink.py
+clink [label] [path] [options]
+```
 
-# Run in a specific directory
-./clink.py -d /path/to/project
+### Quick Start
 
-# Use a specific container image
-./clink.py -i my-registry/my-image:tag
+```bash
+# Run with default (latest) image in current directory
+clink
+
+# Run with k8s image (includes kubectl, helm, ansible)
+clink k8s
+
+# Run with hugo image in a specific directory
+clink hugo /path/to/website
+
+# Run with latest image in a specific directory
+clink latest /path/to/project
+```
+
+### Available Container Images
+
+| Label | Description |
+|-------|-------------|
+| `latest` | Base image with Git, Python 3, Node.js, tmux, Claude Code |
+| `k8s` | Base + kubectl, Helm, Ansible |
+| `hugo` | Base + Hugo extended |
+
+### Advanced Options
+
+```bash
+# Use a completely custom image
+clink -i my-registry/my-image:tag
+
+# Specify directory with flag (alternative syntax)
+clink -d /path/to/project
 
 # Specify a custom container name
-./clink.py -n my-container
+clink -n my-container
 
 # Dry run to see what commands would be executed
-./clink.py --dry-run
+clink --dry-run
 ```
+
+### Argument Priority
+
+- **Image**: `-i` flag > positional label > `.clink.sh` > default (`latest`)
+- **Directory**: positional path > `-d` flag > current directory
 
 ## Configuration
 
