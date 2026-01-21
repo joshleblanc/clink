@@ -24,11 +24,15 @@ Clink runs Claude Code within a containerized environment using containerd. It p
 git clone https://github.com/ssube/clink.git
 cd clink
 
-# Make the script executable (already done)
-chmod +x clink.py
+# Run the installer
+./install.sh
+```
 
-# Optionally, symlink to your PATH
-ln -s $(pwd)/clink.py ~/.local/bin/clink
+The installer copies `clink` to `~/.local/bin` and optionally adds it to your PATH.
+
+To install to a different location:
+```bash
+CLINK_INSTALL_DIR=/usr/local/bin ./install.sh
 ```
 
 ## Usage
