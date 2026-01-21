@@ -21,10 +21,10 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install flake8 mypy
+          pip3 install flake8 mypy
 
       - name: Check syntax
-        run: python -m py_compile clink.py
+        run: python3 -m py_compile clink.py
 
       - name: Lint with flake8
         run: |
@@ -47,7 +47,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install pytest
+          pip3 install pytest
 
       - name: Run tests
         run: |
