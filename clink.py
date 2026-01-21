@@ -6,7 +6,9 @@ Uses containerd (via nerdctl) to manage containers and tmux for interactive pane
 """
 
 import argparse
+import atexit
 import os
+import signal
 import subprocess
 import sys
 import shutil
@@ -16,6 +18,9 @@ DEFAULT_REGISTRY = "registry.home.holdmyran.ch/tools/clink"
 DEFAULT_TAG = "latest"
 CLINK_SCRIPT = ".clink.sh"
 SECRETS_DIR = ".secrets"
+
+# Global for cleanup
+_container_name = None
 
 
 def parse_args():
@@ -107,15 +112,31 @@ def get_environment_vars(work_dir: Path) -> dict[str, str]:
     return env_vars
 
 
-def build_container_command(args, work_dir: Path, container_name: str) -> list[str]:
-    """Build the nerdctl run command."""
+def cleanup_container():
+    """Stop and remove the container on exit."""
+    global _container_name
+    if _container_name:
+        subprocess.run(
+            ["nerdctl", "rm", "-f", _container_name],
+            capture_output=True,
+            stderr=subprocess.DEVNULL
+        )
+
+
+def signal_handler(signum, frame):
+    """Handle interrupt signals."""
+    cleanup_container()
+    sys.exit(0)
+
+
+def start_container(args, work_dir: Path, container_name: str) -> bool:
+    """Start the container in detached mode."""
     image = get_container_image(args, work_dir)
     env_vars = get_environment_vars(work_dir)
 
     cmd = [
         "nerdctl", "run",
-        "--rm",
-        "-it",
+        "-d",  # Detached mode
         "--name", container_name,
         "-w", "/workspace",
         "-v", f"{work_dir.absolute()}:/workspace",
@@ -130,50 +151,32 @@ def build_container_command(args, work_dir: Path, container_name: str) -> list[s
     for key, value in env_vars.items():
         cmd.extend(["-e", f"{key}={value}"])
 
-    cmd.append(image)
+    cmd.extend([image, "sleep", "infinity"])
 
-    return cmd
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    return result.returncode == 0
 
 
-def build_tmux_session(args, container_name: str, work_dir: Path) -> list[list[str]]:
+def build_exec_command(container_name: str, command: str) -> str:
+    """Build an nerdctl exec command string."""
+    return f"nerdctl exec -it {container_name} {command}"
+
+
+def run_tmux_session(container_name: str, work_dir: Path, dry_run: bool = False):
     """
-    Build commands to create a tmux session with two panes.
+    Create and attach to a tmux session with two panes.
 
     Pane 0 (left): Container shell
     Pane 1 (right): Claude Code
     """
     session_name = f"clink-{work_dir.name}"
-    image = get_container_image(args, work_dir)
-    env_vars = get_environment_vars(work_dir)
 
-    # Build the container run command as a string for tmux
-    container_cmd_parts = [
-        "nerdctl", "run",
-        "--rm", "-it",
-        "--name", container_name,
-        "-w", "/workspace",
-        "-v", f"{work_dir.absolute()}:/workspace",
-    ]
-
-    secrets_path = work_dir / SECRETS_DIR
-    if secrets_path.exists() and secrets_path.is_dir():
-        container_cmd_parts.extend(["-v", f"{secrets_path.absolute()}:/workspace/.secrets:ro"])
-
-    for key, value in env_vars.items():
-        container_cmd_parts.extend(["-e", f"{key}={value}"])
-
-    container_cmd_parts.append(image)
-    container_cmd_parts.append("/bin/bash")
-    container_cmd = " ".join(f'"{p}"' if " " in p else p for p in container_cmd_parts)
-
-    # Claude Code command runs inside the container
-    claude_cmd_parts = container_cmd_parts.copy()
-    claude_cmd_parts[-1] = "claude"  # Replace /bin/bash with claude
-    claude_cmd = " ".join(f'"{p}"' if " " in p else p for p in claude_cmd_parts)
+    shell_cmd = build_exec_command(container_name, "/bin/bash")
+    claude_cmd = build_exec_command(container_name, "claude")
 
     commands = [
         # Create new tmux session with first pane running container shell
-        ["tmux", "new-session", "-d", "-s", session_name, "-c", str(work_dir), container_cmd],
+        ["tmux", "new-session", "-d", "-s", session_name, shell_cmd],
         # Split vertically and run Claude Code in the right pane
         ["tmux", "split-window", "-h", "-t", session_name, claude_cmd],
         # Select the left pane (shell) as active
@@ -182,7 +185,20 @@ def build_tmux_session(args, container_name: str, work_dir: Path) -> list[list[s
         ["tmux", "attach-session", "-t", session_name],
     ]
 
-    return commands
+    for cmd in commands:
+        if dry_run:
+            print(f"Would run: {' '.join(cmd)}")
+        else:
+            # For the final attach command, run and wait
+            if "attach-session" in cmd:
+                subprocess.run(cmd)
+            else:
+                result = subprocess.run(cmd, capture_output=True, text=True)
+                if result.returncode != 0:
+                    print(f"Error running {cmd[0]}: {result.stderr}", file=sys.stderr)
+                    return False
+
+    return True
 
 
 def check_dependencies():
@@ -199,6 +215,8 @@ def check_dependencies():
 
 
 def main():
+    global _container_name
+
     args = parse_args()
     work_dir = args.directory.resolve()
 
@@ -211,6 +229,12 @@ def main():
 
     # Generate container name
     container_name = args.name or f"clink-{work_dir.name}-{os.getpid()}"
+    _container_name = container_name
+
+    # Register cleanup handlers
+    atexit.register(cleanup_container)
+    signal.signal(signal.SIGINT, signal_handler)
+    signal.signal(signal.SIGTERM, signal_handler)
 
     # Get the container image for display
     image = get_container_image(args, work_dir)
@@ -231,21 +255,26 @@ def main():
 
     print()
 
-    # Build and execute tmux commands
-    tmux_commands = build_tmux_session(args, container_name, work_dir)
+    if args.dry_run:
+        print("Dry run mode - showing commands:")
+        print(f"Would start container: nerdctl run -d --name {container_name} ...")
+        run_tmux_session(container_name, work_dir, dry_run=True)
+        print(f"Would cleanup: nerdctl rm -f {container_name}")
+        return
 
-    for cmd in tmux_commands:
-        if args.dry_run:
-            print(f"Would run: {' '.join(cmd)}")
-        else:
-            # For the final attach command, use exec to replace this process
-            if "attach-session" in cmd:
-                os.execvp(cmd[0], cmd)
-            else:
-                result = subprocess.run(cmd, capture_output=True, text=True)
-                if result.returncode != 0:
-                    print(f"Error running {cmd[0]}: {result.stderr}", file=sys.stderr)
-                    sys.exit(1)
+    # Start the container
+    print("Starting container...")
+    if not start_container(args, work_dir, container_name):
+        print("Error: Failed to start container", file=sys.stderr)
+        sys.exit(1)
+
+    # Run tmux session (blocks until user exits)
+    print("Launching tmux session (Ctrl+B D to detach, exit both panes to quit)...")
+    print()
+    run_tmux_session(container_name, work_dir)
+
+    # Cleanup happens via atexit handler
+    print("\nCleaning up container...")
 
 
 if __name__ == "__main__":
