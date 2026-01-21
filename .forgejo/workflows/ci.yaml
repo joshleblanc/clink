@@ -62,15 +62,20 @@ jobs:
     needs: [lint, test]
     if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
     container:
-      image: gcr.io/kaniko-project/executor:debug
+      image: registry.home.holdmyran.ch/cluster/build:latest
+      options: --privileged
     steps:
       - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Kaniko
         run: |
-          git clone --depth 1 --branch ${{ github.ref_name }} ${{ github.server_url }}/${{ github.repository }}.git .
+          curl -fsSL https://github.com/GoogleContainerTools/kaniko/releases/download/v1.23.2/executor-linux-amd64 -o /usr/local/bin/executor
+          chmod +x /usr/local/bin/executor
 
       - name: Build and push base image
         run: |
-          /kaniko/executor \
+          /usr/local/bin/executor \
             --dockerfile=containers/base.Dockerfile \
             --context=. \
             --destination=registry.home.holdmyran.ch/tools/clink:latest \
@@ -81,15 +86,20 @@ jobs:
     needs: [build-base]
     if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
     container:
-      image: gcr.io/kaniko-project/executor:debug
+      image: registry.home.holdmyran.ch/cluster/build:latest
+      options: --privileged
     steps:
       - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Kaniko
         run: |
-          git clone --depth 1 --branch ${{ github.ref_name }} ${{ github.server_url }}/${{ github.repository }}.git .
+          curl -fsSL https://github.com/GoogleContainerTools/kaniko/releases/download/v1.23.2/executor-linux-amd64 -o /usr/local/bin/executor
+          chmod +x /usr/local/bin/executor
 
       - name: Build and push k8s image
         run: |
-          /kaniko/executor \
+          /usr/local/bin/executor \
             --dockerfile=containers/k8s.Dockerfile \
             --context=. \
             --build-arg=BASE_IMAGE=registry.home.holdmyran.ch/tools/clink:${{ github.sha }} \
@@ -101,15 +111,20 @@ jobs:
     needs: [build-base]
     if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
     container:
-      image: gcr.io/kaniko-project/executor:debug
+      image: registry.home.holdmyran.ch/cluster/build:latest
+      options: --privileged
     steps:
       - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Kaniko
         run: |
-          git clone --depth 1 --branch ${{ github.ref_name }} ${{ github.server_url }}/${{ github.repository }}.git .
+          curl -fsSL https://github.com/GoogleContainerTools/kaniko/releases/download/v1.23.2/executor-linux-amd64 -o /usr/local/bin/executor
+          chmod +x /usr/local/bin/executor
 
       - name: Build and push hugo image
         run: |
-          /kaniko/executor \
+          /usr/local/bin/executor \
             --dockerfile=containers/hugo.Dockerfile \
             --context=. \
             --build-arg=BASE_IMAGE=registry.home.holdmyran.ch/tools/clink:${{ github.sha }} \
