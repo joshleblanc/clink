@@ -197,6 +197,7 @@ def build_nerdctl_command(args, work_dir: Path) -> list[str]:
         "--rm",
         "--name", container_name,
         "--user", f"{uid}:{gid}",
+        "-e", "HOME=/home/clink",
         "-w", work_dir_str,
         "-v", f"{work_dir_str}:{work_dir_str}",
     ]
