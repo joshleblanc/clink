@@ -10,6 +10,10 @@ on:
       - master
       - main
 
+env:
+  REGISTRY: registry.home.holdmyran.ch
+  CACHE_REPO: registry.home.holdmyran.ch/cache/clink
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -65,20 +69,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check available build tools
-        run: |
-          echo "=== Checking for build tools ==="
-          which docker && docker --version || echo "docker not found"
-          which buildah && buildah --version || echo "buildah not found"
-          which podman && podman --version || echo "podman not found"
-          which nerdctl && nerdctl --version || echo "nerdctl not found"
-          echo "=== Done ==="
-
-      - name: Build with Docker
-        run: |
-          docker build -f containers/base.Dockerfile -t registry.home.holdmyran.ch/tools/clink:latest -t registry.home.holdmyran.ch/tools/clink:${{ github.sha }} .
-          docker push registry.home.holdmyran.ch/tools/clink:latest
-          docker push registry.home.holdmyran.ch/tools/clink:${{ github.sha }}
+      - name: Build and push base image
+        uses: docker://gcr.io/kaniko-project/executor:latest
+        with:
+          args: >-
+            --dockerfile=containers/base.Dockerfile
+            --context=.
+            --destination=${{ env.REGISTRY }}/tools/clink:latest
+            --destination=${{ env.REGISTRY }}/tools/clink:${{ github.sha }}
+            --cache=true
+            --cache-repo=${{ env.CACHE_REPO }}/base
+            --snapshot-mode=redo
+            --use-new-run
 
   build-k8s:
     runs-on: ubuntu-latest
@@ -88,11 +90,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build with Docker
-        run: |
-          docker build -f containers/k8s.Dockerfile --build-arg BASE_IMAGE=registry.home.holdmyran.ch/tools/clink:${{ github.sha }} -t registry.home.holdmyran.ch/tools/clink:k8s -t registry.home.holdmyran.ch/tools/clink:k8s-${{ github.sha }} .
-          docker push registry.home.holdmyran.ch/tools/clink:k8s
-          docker push registry.home.holdmyran.ch/tools/clink:k8s-${{ github.sha }}
+      - name: Build and push k8s image
+        uses: docker://gcr.io/kaniko-project/executor:latest
+        with:
+          args: >-
+            --dockerfile=containers/k8s.Dockerfile
+            --context=.
+            --destination=${{ env.REGISTRY }}/tools/clink:k8s
+            --destination=${{ env.REGISTRY }}/tools/clink:k8s-${{ github.sha }}
+            --cache=true
+            --cache-repo=${{ env.CACHE_REPO }}/k8s
+            --snapshot-mode=redo
+            --use-new-run
+            --build-arg=BASE_IMAGE=${{ env.REGISTRY }}/tools/clink:${{ github.sha }}
 
   build-hugo:
     runs-on: ubuntu-latest
@@ -102,8 +112,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build with Docker
-        run: |
-          docker build -f containers/hugo.Dockerfile --build-arg BASE_IMAGE=registry.home.holdmyran.ch/tools/clink:${{ github.sha }} -t registry.home.holdmyran.ch/tools/clink:hugo -t registry.home.holdmyran.ch/tools/clink:hugo-${{ github.sha }} .
-          docker push registry.home.holdmyran.ch/tools/clink:hugo
-          docker push registry.home.holdmyran.ch/tools/clink:hugo-${{ github.sha }}
+      - name: Build and push hugo image
+        uses: docker://gcr.io/kaniko-project/executor:latest
+        with:
+          args: >-
+            --dockerfile=containers/hugo.Dockerfile
+            --context=.
+            --destination=${{ env.REGISTRY }}/tools/clink:hugo
+            --destination=${{ env.REGISTRY }}/tools/clink:hugo-${{ github.sha }}
+            --cache=true
+            --cache-repo=${{ env.CACHE_REPO }}/hugo
+            --snapshot-mode=redo
+            --use-new-run
+            --build-arg=BASE_IMAGE=${{ env.REGISTRY }}/tools/clink:${{ github.sha }}
