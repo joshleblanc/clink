@@ -51,15 +51,11 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip3 install pytest
+          pip3 install pytest pytest-cov
 
-      - name: Run tests
+      - name: Run tests with coverage
         run: |
-          if [ -d "tests" ]; then
-            pytest tests/ -v
-          else
-            echo "No tests directory found, skipping tests"
-          fi
+          pytest tests/ -v --cov=clink --cov-report=term-missing --cov-fail-under=90
 
   build-base:
     runs-on: ubuntu-latest

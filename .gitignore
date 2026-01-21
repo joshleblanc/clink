@@ -24,3 +24,7 @@ Thumbs.db
 
 # Project specific
 .secrets/
+
+# Coverage
+.coverage
+htmlcov/
