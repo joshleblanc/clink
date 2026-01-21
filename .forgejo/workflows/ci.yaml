@@ -68,11 +68,6 @@ jobs:
         run: |
           git clone --depth 1 --branch ${{ github.ref_name }} ${{ github.server_url }}/${{ github.repository }}.git .
 
-      - name: Setup registry credentials
-        run: |
-          mkdir -p /kaniko/.docker
-          echo "{\"auths\":{\"registry.home.holdmyran.ch\":{\"username\":\"${{ secrets.REGISTRY_USERNAME }}\",\"password\":\"${{ secrets.REGISTRY_PASSWORD }}\"}}}" > /kaniko/.docker/config.json
-
       - name: Build and push base image
         run: |
           /kaniko/executor \
@@ -91,11 +86,6 @@ jobs:
       - name: Checkout
         run: |
           git clone --depth 1 --branch ${{ github.ref_name }} ${{ github.server_url }}/${{ github.repository }}.git .
-
-      - name: Setup registry credentials
-        run: |
-          mkdir -p /kaniko/.docker
-          echo "{\"auths\":{\"registry.home.holdmyran.ch\":{\"username\":\"${{ secrets.REGISTRY_USERNAME }}\",\"password\":\"${{ secrets.REGISTRY_PASSWORD }}\"}}}" > /kaniko/.docker/config.json
 
       - name: Build and push k8s image
         run: |
@@ -116,11 +106,6 @@ jobs:
       - name: Checkout
         run: |
           git clone --depth 1 --branch ${{ github.ref_name }} ${{ github.server_url }}/${{ github.repository }}.git .
-
-      - name: Setup registry credentials
-        run: |
-          mkdir -p /kaniko/.docker
-          echo "{\"auths\":{\"registry.home.holdmyran.ch\":{\"username\":\"${{ secrets.REGISTRY_USERNAME }}\",\"password\":\"${{ secrets.REGISTRY_PASSWORD }}\"}}}" > /kaniko/.docker/config.json
 
       - name: Build and push hugo image
         run: |
