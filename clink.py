@@ -24,6 +24,7 @@ class StderrVersionAction(argparse.Action):
         print(self.version, file=sys.stderr)
         parser.exit()
 
+
 DEFAULT_REGISTRY = "registry.home.holdmyran.ch/tools/clink"
 DEFAULT_TAG = "latest"
 CLINK_SCRIPT = ".clink.sh"
