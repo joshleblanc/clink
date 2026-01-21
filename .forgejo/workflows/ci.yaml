@@ -61,72 +61,49 @@ jobs:
     runs-on: ubuntu-latest
     needs: [lint, test]
     if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
-    container:
-      image: registry.home.holdmyran.ch/cluster/build:latest
-      options: --privileged
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Kaniko
+      - name: Check available build tools
         run: |
-          curl -fsSL https://github.com/GoogleContainerTools/kaniko/releases/download/v1.23.2/executor-linux-amd64 -o /usr/local/bin/executor
-          chmod +x /usr/local/bin/executor
+          echo "=== Checking for build tools ==="
+          which docker && docker --version || echo "docker not found"
+          which buildah && buildah --version || echo "buildah not found"
+          which podman && podman --version || echo "podman not found"
+          which nerdctl && nerdctl --version || echo "nerdctl not found"
+          echo "=== Done ==="
 
-      - name: Build and push base image
+      - name: Build with Docker
         run: |
-          /usr/local/bin/executor \
-            --dockerfile=containers/base.Dockerfile \
-            --context=. \
-            --destination=registry.home.holdmyran.ch/tools/clink:latest \
-            --destination=registry.home.holdmyran.ch/tools/clink:${{ github.sha }}
+          docker build -f containers/base.Dockerfile -t registry.home.holdmyran.ch/tools/clink:latest -t registry.home.holdmyran.ch/tools/clink:${{ github.sha }} .
+          docker push registry.home.holdmyran.ch/tools/clink:latest
+          docker push registry.home.holdmyran.ch/tools/clink:${{ github.sha }}
 
   build-k8s:
     runs-on: ubuntu-latest
     needs: [build-base]
     if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
-    container:
-      image: registry.home.holdmyran.ch/cluster/build:latest
-      options: --privileged
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Kaniko
+      - name: Build with Docker
         run: |
-          curl -fsSL https://github.com/GoogleContainerTools/kaniko/releases/download/v1.23.2/executor-linux-amd64 -o /usr/local/bin/executor
-          chmod +x /usr/local/bin/executor
-
-      - name: Build and push k8s image
-        run: |
-          /usr/local/bin/executor \
-            --dockerfile=containers/k8s.Dockerfile \
-            --context=. \
-            --build-arg=BASE_IMAGE=registry.home.holdmyran.ch/tools/clink:${{ github.sha }} \
-            --destination=registry.home.holdmyran.ch/tools/clink:k8s \
-            --destination=registry.home.holdmyran.ch/tools/clink:k8s-${{ github.sha }}
+          docker build -f containers/k8s.Dockerfile --build-arg BASE_IMAGE=registry.home.holdmyran.ch/tools/clink:${{ github.sha }} -t registry.home.holdmyran.ch/tools/clink:k8s -t registry.home.holdmyran.ch/tools/clink:k8s-${{ github.sha }} .
+          docker push registry.home.holdmyran.ch/tools/clink:k8s
+          docker push registry.home.holdmyran.ch/tools/clink:k8s-${{ github.sha }}
 
   build-hugo:
     runs-on: ubuntu-latest
     needs: [build-base]
     if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
-    container:
-      image: registry.home.holdmyran.ch/cluster/build:latest
-      options: --privileged
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Kaniko
+      - name: Build with Docker
         run: |
-          curl -fsSL https://github.com/GoogleContainerTools/kaniko/releases/download/v1.23.2/executor-linux-amd64 -o /usr/local/bin/executor
-          chmod +x /usr/local/bin/executor
-
-      - name: Build and push hugo image
-        run: |
-          /usr/local/bin/executor \
-            --dockerfile=containers/hugo.Dockerfile \
-            --context=. \
-            --build-arg=BASE_IMAGE=registry.home.holdmyran.ch/tools/clink:${{ github.sha }} \
-            --destination=registry.home.holdmyran.ch/tools/clink:hugo \
-            --destination=registry.home.holdmyran.ch/tools/clink:hugo-${{ github.sha }}
+          docker build -f containers/hugo.Dockerfile --build-arg BASE_IMAGE=registry.home.holdmyran.ch/tools/clink:${{ github.sha }} -t registry.home.holdmyran.ch/tools/clink:hugo -t registry.home.holdmyran.ch/tools/clink:hugo-${{ github.sha }} .
+          docker push registry.home.holdmyran.ch/tools/clink:hugo
+          docker push registry.home.holdmyran.ch/tools/clink:hugo-${{ github.sha }}
