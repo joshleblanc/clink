@@ -171,3 +171,36 @@ class TestBuildNerdctlCommand:
         cmd = clink.build_nerdctl_command(args, temp_work_dir)
         w_idx = cmd.index('-w')
         assert cmd[w_idx + 1] == str(temp_work_dir.absolute())
+
+    def test_persistent_home_mount(self, mock_args, temp_work_dir, mock_home, mock_uid_gid):
+        """Persistent home directory should be mounted at /home/clink."""
+        args = mock_args(directory=temp_work_dir)
+        cmd = clink.build_nerdctl_command(args, temp_work_dir)
+        cmd_str = ' '.join(cmd)
+        expected_path = mock_home / '.local' / 'share' / 'clink' / temp_work_dir.name
+        assert f'{expected_path}:/home/clink' in cmd_str
+
+    def test_persistent_home_created_if_missing(self, mock_args, temp_work_dir, mock_home, mock_uid_gid):
+        """Persistent home directory should be created if missing."""
+        args = mock_args(directory=temp_work_dir)
+        expected_path = mock_home / '.local' / 'share' / 'clink' / temp_work_dir.name
+        assert not expected_path.exists()
+        clink.build_nerdctl_command(args, temp_work_dir)
+        assert expected_path.exists()
+        assert expected_path.is_dir()
+        assert (expected_path.stat().st_mode & 0o777) == 0o755
+
+    def test_persistent_home_not_recreated_if_exists(self, mock_args, temp_work_dir, mock_home, mock_uid_gid):
+        """Existing persistent home directory should not be recreated."""
+        expected_path = mock_home / '.local' / 'share' / 'clink' / temp_work_dir.name
+        expected_path.mkdir(parents=True, mode=0o700)
+        marker_file = expected_path / 'marker.txt'
+        marker_file.write_text('existing')
+
+        args = mock_args(directory=temp_work_dir)
+        clink.build_nerdctl_command(args, temp_work_dir)
+
+        assert marker_file.exists()
+        assert marker_file.read_text() == 'existing'
+        # Permissions should be unchanged
+        assert (expected_path.stat().st_mode & 0o777) == 0o700

@@ -15,7 +15,10 @@
       "Bash(source .venv/bin/activate)",
       "Bash(flake8:*)",
       "Bash(./clink.py:*)",
-      "WebFetch(domain:api.github.com)"
+      "WebFetch(domain:api.github.com)",
+      "Bash(/tmp/clink-test/clink:*)",
+      "Bash(git show:*)",
+      "Bash(python -m pytest:*)"
     ]
   }
 }

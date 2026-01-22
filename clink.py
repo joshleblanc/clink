@@ -191,6 +191,12 @@ def build_nerdctl_command(args, work_dir: Path) -> list[str]:
     uid = os.getuid()
     gid = os.getgid()
 
+    # Create persistent home directory for this project
+    # This allows development tools to write to home (npm, pip, etc.)
+    persistent_home = home_dir / ".local" / "share" / "clink" / work_dir.name
+    if not persistent_home.exists():
+        persistent_home.mkdir(parents=True, mode=0o755)
+
     cmd = [
         "sudo", "nerdctl", "run",
         "-it",
@@ -201,6 +207,9 @@ def build_nerdctl_command(args, work_dir: Path) -> list[str]:
         "-w", work_dir_str,
         "-v", f"{work_dir_str}:{work_dir_str}",
     ]
+
+    # Mount persistent home directory (must come before credential mounts)
+    cmd.extend(["-v", f"{persistent_home}:/home/clink"])
 
     # Mount Claude Code auth and settings to persist authentication
     # ~/.claude.json contains OAuth sessions, ~/.claude/ contains settings
