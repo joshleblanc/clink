@@ -58,4 +58,8 @@ RUN chown clink:clink /workspace
 # Switch to non-root user
 USER clink
 
+# Disable telemetry and DNS pings
+ENV DISABLE_TELEMETRY=1
+ENV CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+
 CMD ["/bin/bash"]
