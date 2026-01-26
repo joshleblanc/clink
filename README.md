@@ -8,8 +8,10 @@ Clink runs Claude Code within a containerized environment using containerd. It p
 - Automatically mounts the current working directory into the container
 - Discovers and parses `.clink.sh` for container image selection and environment variables
 - Launches tmux with two panes sharing the same container environment
-- Proper cleanup of containers on exit (including signal handling)
-- Supports custom secrets via `.secrets` directory
+- Automatic cleanup of containers on exit (`--rm` flag)
+- Supports custom secrets via `.secrets` directory (mounted read-only)
+- Persistent home directory per project for tool caches (npm, pip, etc.)
+- Automatically mounts Claude Code authentication files for seamless auth
 
 ## Requirements
 
@@ -65,15 +67,9 @@ clink latest /path/to/project
 | `k8s` | Base + kubectl, Helm, Ansible |
 | `hugo` | Base + Hugo extended |
 
-### Session Management
-
-Clink automatically reattaches to existing sessions. If you detach from a session (`Ctrl+B D`) and run `clink` again in the same directory, it will reattach to the running session instead of creating a new one.
+### Helpful Commands
 
 ```bash
-# List all running clink sessions
-clink -l
-clink --list-sessions
-
 # List available container images
 clink --list-images
 
@@ -97,9 +93,6 @@ clink -n my-container
 # Publish container ports (useful for web servers, Hugo, etc.)
 clink -p 1313:1313 hugo              # Hugo dev server
 clink -p 3000:3000 -p 3001:3001      # Multiple ports
-
-# Dry run to see what commands would be executed
-clink --dry-run
 ```
 
 ### Argument Priority
@@ -126,7 +119,7 @@ If no `.clink.sh` is found, Clink defaults to `registry.home.holdmyran.ch/tools/
 
 ### Secrets
 
-Place sensitive files in a `.secrets` directory in your project root. This directory is mounted read-only at `/workspace/.secrets` inside the container.
+Place sensitive files in a `.secrets` directory in your project root. This directory is mounted read-only at `.secrets` inside the container (relative to your project directory).
 
 ```
 project/
@@ -137,6 +130,18 @@ project/
   src/
   ...
 ```
+
+### Persistent Home Directory
+
+Clink creates a persistent home directory for each project at `~/.local/share/clink/<project-name>/`. This directory is mounted as `/home/clink` inside the container, allowing tools like npm, pip, and others to cache data between sessions.
+
+### Claude Code Authentication
+
+Clink automatically mounts your Claude Code authentication files:
+- `~/.claude.json` - OAuth session data
+- `~/.claude/` - Claude Code settings and configuration
+
+These files are created if they don't exist, ensuring Claude Code authentication persists between container sessions.
 
 ## Tmux Session
 
@@ -160,28 +165,34 @@ Clink creates a tmux session with two panes:
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────────────┐
-│                      Host System                         │
-│  ┌─────────────────────────────────────────────────────┐│
-│  │                    Clink (Python)                   ││
-│  │  1. Parse .clink.sh                                 ││
-│  │  2. Start container (nerdctl run -d)               ││
-│  │  3. Create tmux session                             ││
-│  │  4. Exec shell + Claude into container             ││
-│  │  5. Cleanup on exit                                 ││
-│  └─────────────────────────────────────────────────────┘│
-│                          │                               │
-│                          ▼                               │
-│  ┌─────────────────────────────────────────────────────┐│
-│  │              Container (containerd)                  ││
-│  │  ┌─────────────────┐  ┌─────────────────┐          ││
-│  │  │  exec: /bin/bash │  │  exec: claude   │          ││
-│  │  └─────────────────┘  └─────────────────┘          ││
-│  │                                                     ││
-│  │  /workspace (mounted from host CWD)                ││
-│  │  /workspace/.secrets (read-only)                   ││
-│  └─────────────────────────────────────────────────────┘│
-└─────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│                        Host System                           │
+│  ┌────────────────────────────────────────────────────────┐  │
+│  │                    Clink (Python)                      │  │
+│  │  1. Parse .clink.sh for image tag and env vars         │  │
+│  │  2. Generate nerdctl run command                       │  │
+│  │  3. Output command for shell to eval                   │  │
+│  └────────────────────────────────────────────────────────┘  │
+│                            │                                 │
+│                            ▼                                 │
+│  ┌────────────────────────────────────────────────────────┐  │
+│  │              Container (containerd via nerdctl)        │  │
+│  │  ┌──────────────────────────────────────────────────┐  │  │
+│  │  │                 tmux session                     │  │  │
+│  │  │  ┌─────────────────┐  ┌─────────────────────┐    │  │  │
+│  │  │  │   /bin/bash     │  │   claude (Claude    │    │  │  │
+│  │  │  │   (left pane)   │  │   Code, right pane) │    │  │  │
+│  │  │  └─────────────────┘  └─────────────────────┘    │  │  │
+│  │  └──────────────────────────────────────────────────┘  │  │
+│  │                                                        │  │
+│  │  Mounts:                                               │  │
+│  │  • <project-dir> → <project-dir> (read-write)          │  │
+│  │  • ~/.local/share/clink/<name> → /home/clink           │  │
+│  │  • ~/.claude.json → /home/clink/.claude.json           │  │
+│  │  • ~/.claude/ → /home/clink/.claude/                   │  │
+│  │  • .secrets/ → .secrets/ (read-only, if exists)        │  │
+│  └────────────────────────────────────────────────────────┘  │
+└──────────────────────────────────────────────────────────────┘
 ```
 
 ## License

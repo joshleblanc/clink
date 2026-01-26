@@ -18,7 +18,10 @@
       "WebFetch(domain:api.github.com)",
       "Bash(/tmp/clink-test/clink:*)",
       "Bash(git show:*)",
-      "Bash(python -m pytest:*)"
+      "Bash(python -m pytest:*)",
+      "Bash(wc:*)",
+      "Bash(pip3 list:*)",
+      "Bash(pytest:*)"
     ]
   }
 }
