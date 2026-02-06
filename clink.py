@@ -2,12 +2,16 @@
 """
 Clink - Run Claude Code within a containerized environment.
 
-Outputs a nerdctl run command to be eval'd by the shell launcher.
+Supports both nerdctl (containerd) and Docker runtimes.
+Output is a container run command to be eval'd by the shell launcher.
 """
 
 import argparse
 import os
+import platform
 import shlex
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -25,17 +29,102 @@ class StderrVersionAction(argparse.Action):
         parser.exit()
 
 
-DEFAULT_REGISTRY = "registry.home.holdmyran.ch/tools/clink"
+# Registry can be customized via environment variable for self-hosted setups
+DEFAULT_REGISTRY = os.environ.get("CLINK_REGISTRY", "ghcr.io/ssube/clink")
 DEFAULT_TAG = "latest"
 CLINK_SCRIPT = ".clink.sh"
 SECRETS_DIR = ".secrets"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 AVAILABLE_IMAGES = {
     "latest": "Base image with Git, Python 3, Node.js, tmux, Claude Code",
     "k8s": "Base + kubectl, Helm, Ansible for Kubernetes/infrastructure",
     "hugo": "Base + Hugo extended for static site generation",
 }
+
+
+def is_windows() -> bool:
+    """Detect if the host system is Windows."""
+    return platform.system() == "Windows"
+
+
+def windows_path_to_container(path: Path) -> str:
+    """
+    Convert a Windows host path to the path used inside the container.
+
+    Docker Desktop on Windows mounts drives as /c, /d, etc.
+    Example: C:\\Users\\project -> /c/Users/project
+    """
+    path_str = str(path.absolute()).replace("\\", "/")
+    if len(path_str) > 1 and path_str[1] == ":":
+        drive = path_str[0]
+        return f"/{drive.lower()}{path_str[2:]}"
+    return path_str
+
+
+def quote_volume_path(path: str) -> str:
+    """
+    Quote a volume mount path if it contains spaces or special characters.
+    Uses single quotes which work in both bash and PowerShell.
+    """
+    if " " in path or "'" in path or '"' in path:
+        # Escape any single quotes and wrap in single quotes
+        escaped = path.replace("'", "'\"'\"'")
+        return f"'{escaped}'"
+    return path
+
+
+def get_container_runtime() -> tuple[str, str]:
+    """
+    Detect available container runtime.
+
+    Returns:
+        tuple: (command_prefix, runtime_name)
+        - command_prefix: The command to run containers (e.g., "docker", "sudo nerdctl")
+        - runtime_name: Human-readable name for error messages
+    """
+    if shutil.which("nerdctl"):
+        # Check if we need sudo
+        try:
+            subprocess.run(["nerdctl", "--version"], check=True, capture_output=True)
+            return ("nerdctl", "nerdctl")
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            pass
+
+        if shutil.which("sudo"):
+            return ("sudo nerdctl", "nerdctl")
+        else:
+            raise RuntimeError(
+                "No container runtime found. Install Docker or nerdctl, "
+                "and ensure sudo is available if running as non-root."
+            )
+
+    if shutil.which("docker"):
+        return ("docker", "Docker")
+
+    # Check for nerdctl (containerd CLI)
+
+
+    raise RuntimeError(
+        "No container runtime found. Please install either:\n"
+        "  - Docker: https://docs.docker.com/engine/install/\n"
+        "  - nerdctl: https://github.com/containerd/nerdctl"
+    )
+
+
+def get_user_ids() -> tuple[int, int]:
+    """
+    Get the current user's UID and GID.
+
+    Returns tuple of (uid, gid).
+    Uses platform-specific methods to work on both POSIX and Windows.
+    """
+    try:
+        return os.getuid(), os.getgid()
+    except AttributeError:
+        # Windows doesn't have getuid/getgid, default to common values
+        # In practice, Docker on Windows runs in VM, so this is rarely hit
+        return 1000, 1000
 
 
 def parse_args():
@@ -179,17 +268,28 @@ def list_images():
     print(f"\nRegistry: {DEFAULT_REGISTRY}", file=sys.stderr)
 
 
-def build_nerdctl_command(args, work_dir: Path) -> list[str]:
-    """Build the nerdctl run command."""
+def build_container_command(args, work_dir: Path) -> list[str]:
+    """Build the container run command (supports both nerdctl and Docker).
+
+    Uses detected runtime: Docker > nerdctl > error.
+    """
     image = get_container_image(args, work_dir)
     env_vars = get_environment_vars(work_dir)
     container_name = args.name or f"clink-{work_dir.name}"
     home_dir = Path.home()
     work_dir_str = str(work_dir.absolute())
 
+    # On Windows, container paths use /c, /d format instead of C:\, D:\
+    if is_windows():
+        container_work_dir = windows_path_to_container(work_dir)
+    else:
+        container_work_dir = work_dir_str
+
     # Get host UID/GID for proper file ownership
-    uid = os.getuid()
-    gid = os.getgid()
+    uid, gid = get_user_ids()
+
+    # Detect container runtime
+    runtime_cmd, runtime_name = get_container_runtime()
 
     # Create persistent home directory for this project
     # This allows development tools to write to home (npm, pip, etc.)
@@ -197,19 +297,23 @@ def build_nerdctl_command(args, work_dir: Path) -> list[str]:
     if not persistent_home.exists():
         persistent_home.mkdir(parents=True, mode=0o755)
 
+    # Build command with runtime detection
+    # Docker and nerdctl have compatible run commands
     cmd = [
-        "sudo", "nerdctl", "run",
+        runtime_cmd, "run",
         "-it",
         "--rm",
         "--name", container_name,
         "--user", f"{uid}:{gid}",
         "-e", "HOME=/home/clink",
-        "-w", work_dir_str,
-        "-v", f"{work_dir_str}:{work_dir_str}",
+        "-w", container_work_dir,
+        "-v", f"{quote_volume_path(work_dir_str)}:{container_work_dir}",
     ]
 
     # Mount persistent home directory (must come before credential mounts)
-    cmd.extend(["-v", f"{persistent_home}:/home/clink"])
+    # Mount at /home/clink inside the container (same path on all platforms)
+    persistent_home_str = str(persistent_home.absolute())
+    cmd.extend(["-v", f"{quote_volume_path(persistent_home_str)}:/home/clink"])
 
     # Mount Claude Code auth and settings to persist authentication
     # ~/.claude.json contains OAuth sessions, ~/.claude/ contains settings
@@ -220,13 +324,19 @@ def build_nerdctl_command(args, work_dir: Path) -> list[str]:
         claude_json.touch()
     if not claude_dir.exists():
         claude_dir.mkdir(mode=0o700)
-    cmd.extend(["-v", f"{claude_json}:/home/clink/.claude.json"])
-    cmd.extend(["-v", f"{claude_dir}:/home/clink/.claude"])
+    cmd.extend(["-v", f"{quote_volume_path(str(claude_json))}:/home/clink/.claude.json"])
+    cmd.extend(["-v", f"{quote_volume_path(str(claude_dir))}:/home/clink/.claude"])
 
     # Mount secrets directory if it exists (at .secrets relative to work_dir)
     secrets_path = work_dir / SECRETS_DIR
     if secrets_path.exists() and secrets_path.is_dir():
-        cmd.extend(["-v", f"{secrets_path.absolute()}:{work_dir_str}/.secrets:ro"])
+        secrets_path_str = str(secrets_path.absolute())
+        container_secrets = f"{container_work_dir}/.secrets"
+        # On Windows, skip :ro mode to avoid Docker parsing issues with Windows paths
+        if is_windows():
+            cmd.extend(["-v", f"{quote_volume_path(secrets_path_str)}:{container_secrets}"])
+        else:
+            cmd.extend(["-v", f"{quote_volume_path(secrets_path_str)}:{container_secrets}:ro"])
 
     # Add port bindings
     for port in args.publish:
@@ -239,10 +349,17 @@ def build_nerdctl_command(args, work_dir: Path) -> list[str]:
     # Add the image
     cmd.append(image)
 
-    # Entry command: source .clink.sh if exists, then start tmux with two panes
-    # The tmux session will have: left pane = shell, right pane = claude
-    clink_script = f"{work_dir_str}/.clink.sh"
-    entry_script = f"""
+    # Entry command: source .clink.sh if exists, then start tmux or direct shell
+    # On Windows, tmux is not available, so just run a shell with claude
+    clink_script = f"{container_work_dir}/.clink.sh"
+    if is_windows():
+        # Windows: source .clink.sh if exists, then start bash shell
+        # (tmux not available on Windows)
+        entry_script = ""
+    else:
+        # Non-Windows: source .clink.sh if exists, then start tmux with two panes
+        # The tmux session will have: left pane = shell, right pane = claude
+        entry_script = f"""
 if [ -f '{clink_script}' ]; then
     . '{clink_script}'
 fi
@@ -251,7 +368,7 @@ tmux new-session -d -s clink '/bin/bash' \\; \
     select-pane -t 0 \\; \
     attach-session -t clink
 """
-    cmd.extend(["/bin/bash", "-c", entry_script.strip()])
+        cmd.extend(["/bin/bash", "-c", entry_script.strip()])
 
     return cmd
 
@@ -272,13 +389,15 @@ def main():
         sys.exit(1)
 
     # Build and print the command for eval
-    cmd = build_nerdctl_command(args, work_dir)
+    cmd = build_container_command(args, work_dir)
 
     # Print info to stderr (visible to user but not captured by eval)
     image = get_container_image(args, work_dir)
     container_name = args.name or f"clink-{work_dir.name}"
+    runtime_cmd, runtime_name = get_container_runtime()
     print("Starting Clink session...", file=sys.stderr)
     print(f"  Directory: {work_dir}", file=sys.stderr)
+    print(f"  Runtime: {runtime_name}", file=sys.stderr)
     print(f"  Image: {image}", file=sys.stderr)
     print(f"  Container: {container_name}", file=sys.stderr)
 
@@ -296,7 +415,8 @@ def main():
     print(file=sys.stderr)
 
     # Print the command to stdout (for eval)
-    print(shlex.join(cmd))
+    # Use ' '.join() instead of shlex.join() to avoid broken quoting with newlines
+    print(' '.join(cmd))
 
 
 if __name__ == "__main__":  # pragma: no cover

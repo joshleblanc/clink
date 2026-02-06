@@ -1,10 +1,10 @@
 # Clink
 
-Clink runs Claude Code within a containerized environment using containerd. It provides a seamless development experience by launching tmux with two panes: one for interacting with Claude Code and another for a shell in the same container.
+Clink runs Claude Code within a containerized environment. It provides a seamless development experience by launching tmux with two panes: one for interacting with Claude Code and another for a shell in the same container.
 
 ## Features
 
-- Uses containerd (via `nerdctl`) as the container runtime
+- Supports both **Docker** and **nerdctl** (containerd) runtimes
 - Automatically mounts the current working directory into the container
 - Discovers and parses `.clink.sh` for container image selection and environment variables
 - Launches tmux with two panes sharing the same container environment
@@ -12,14 +12,25 @@ Clink runs Claude Code within a containerized environment using containerd. It p
 - Supports custom secrets via `.secrets` directory (mounted read-only)
 - Persistent home directory per project for tool caches (npm, pip, etc.)
 - Automatically mounts Claude Code authentication files for seamless auth
+- Configurable container registry via environment variable
 
 ## Requirements
 
-- `nerdctl` (containerd CLI)
+### Linux/macOS
+- **Either**:
+  - `docker` (Docker Engine)
+  - `nerdctl` (containerd CLI) with `sudo` access
 - `tmux`
 - Python 3.10+
 
+### Windows
+- Docker Desktop (with WSL2 integration)
+- Python 3.10+ (make sure `python3` is in your PATH)
+- PowerShell 7+
+
 ## Installation
+
+### Linux/macOS (Bash)
 
 ```bash
 # Clone the repository
@@ -35,6 +46,42 @@ The installer copies `clink` to `~/.local/bin` and optionally adds it to your PA
 To install to a different location:
 ```bash
 CLINK_INSTALL_DIR=/usr/local/bin ./install.sh
+```
+
+### Windows (PowerShell)
+
+```powershell
+# Clone the repository (or download and extract)
+git clone https://github.com/ssube/clink.git
+cd clink
+
+# Run the installer (no admin required)
+.\install.bat
+
+# The installer creates:
+#   %USERPROFILE%\.local\bin\
+#     clink.cmd    # Launcher 
+#     clink.py     # Python core
+
+# Add to PATH manually if prompted:
+
+# Open a new terminal and run:
+clink --version
+```
+
+**Windows Requirements:**
+- Docker Desktop (with WSL2 integration)
+- Python 3.10+ (`python3` command available)
+- PowerShell 7+
+
+### Verifying Installation
+
+```bash
+# Check version
+clink --version
+
+# List available images
+clink --list-images
 ```
 
 ## Usage
